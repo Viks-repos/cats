@@ -1,72 +1,99 @@
-# Desktop Cat (Windows) — Animated build
+# Desktop Cat
 
-This updated build uses the supplied cat artwork plus **32 transparent animation frames**:
+A transparent, always-on-top Windows/macOS desktop pet built with Python, PySide6 and OpenCV.
 
-- Walk: 8-frame looping cycle (12 FPS)
-- Jump: 8-frame one-shot take-off / airborne / landing sequence (12 FPS)
-- Tail wag: 8 frames played forward and backward for a smooth loop (8 FPS)
-- Meow: 8-frame one-shot expression cycle (10 FPS)
+## Included behaviours
 
-The original static poses are retained for sleeping, play, stretching and other idle behaviours.
+- Walk, run, jump, meow and tail-wag sprite animations (8 frames each).
+- Eight selectable MP4-based animations in the cat's right-click menu.
+- Transparent window, drag interaction, cursor-follow behaviour and system-tray pause/quit controls.
+- Separate GitHub Actions builds for Windows and macOS.
+
+## Project layout
+
+```text
+cat_prj/
+├── desktop_cat.py
+├── requirements.txt
+├── .github/workflows/build.yml
+└── assets/
+    ├── animations/   # walk, jump, tail-wag and meow PNG frames
+    ├── videos/       # the 8 supplied MP4 clips
+    ├── idle.png
+    ├── blink.png
+    ├── belly_up.png
+    ├── laptop.png
+    ├── window_watch.png
+    ├── suitcase.png
+    └── cat_animated_atlas*.png
+```
+
+The blank pose assets previously identified were intentionally excluded: `box_peek.png`, `cat_bed.png`, `cool_cat.png`, `eat.png`, `nap_on_books.png`, `play_ball.png`, `sleep.png`, `under_blanket.png`, `watch_butterfly.png`, and `yawn.png`.
 
 ## Run on Windows
 
-1. Extract this ZIP to a folder, for example `D:\cat_prj`.
-2. Open PowerShell in that folder.
-3. Create a virtual environment if you do not already have one:
+Open PowerShell in the project folder:
 
-   ```powershell
-   py -m venv .venv
-   ```
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe desktop_cat.py
+```
 
-4. Activate it. If PowerShell blocks activation scripts, run this once for your Windows user account:
+If PowerShell blocks activation scripts, activation is optional. Use the `.venv\Scripts\python.exe` commands above, or set a user-level policy with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` if allowed by your organisation.
 
-   ```powershell
-   Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
-   ```
+To activate the environment after installing dependencies:
 
-   Then activate:
+```powershell
+.\.venv\Scripts\Activate.ps1
+python desktop_cat.py
+```
 
-   ```powershell
-   .\.venv\Scripts\Activate.ps1
-   ```
+## Run on macOS
 
-5. Install and launch:
+Build and run the source on a Mac (PyInstaller does not cross-build a macOS app from Windows):
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   python desktop_cat.py
-   ```
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python desktop_cat.py
+```
+
+## Build locally with PyInstaller
+
+Windows:
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller --clean --noconfirm --windowed --collect-all cv2 --name DesktopCat --add-data "assets;assets" desktop_cat.py
+```
+
+macOS:
+
+```bash
+python -m pip install pyinstaller
+python -m PyInstaller --clean --noconfirm --windowed --collect-all cv2 --name DesktopCat --add-data "assets:assets" desktop_cat.py
+```
+
+## Build for both operating systems from GitHub
+
+1. Push all project files, including the hidden `.github` folder, to a GitHub repository's `main` branch.
+2. Open **Actions** and select **Build Desktop Cat**.
+3. Click **Run workflow** (or push a commit to trigger a build).
+4. Download the `DesktopCat-Windows` or `DesktopCat-macOS` artifact from the run Summary page.
+
+The macOS artifact is unsigned and not notarized. macOS may warn before opening it. The generated `.app` must be tested on a Mac.
+
+## Video transparency notes
+
+The supplied MP4 clips have light backgrounds rather than alpha channels. OpenCV converts them to transparent frames at application startup by removing the light, edge-connected background. This can leave minor edge halos where the source background and the cat's cream fur meet. The MP4 animations are optional at runtime: if a clip is absent or OpenCV cannot decode it, the app still starts and the PNG sprite animations remain available.
 
 ## Controls
 
-- Left-click the cat: it meows.
-- Drag with the left mouse button: reposition the cat.
-- Right-click: open the menu for Walk, Run, Jump, Meow, Tail Wag, Play, Sleep, Follow Cursor, Pause and Quit.
-- The cat may occasionally approach a nearby cursor; this is deliberately throttled to avoid constant distraction.
-
-## Sprite assets
-
-- `assets/cat_animated_atlas.png`: clean 8-column × 4-row transparent atlas (224 × 224 pixels per frame).
-- `assets/animations/`: the 32 individual transparent PNG frames used by the app.
-- `assets/cat_animated_atlas_reference.png`: the generated reference sheet.
-
-## Notes
-
-The walk cycle is a generated 8-frame sequence. Run uses the same cycle at a higher playback rate; it does not have a separately authored run cycle. The jump, tail-wag and meow sequences are distinct. The generated character frames are close to, but not pixel-identical with, the original illustrations. The app remains a normal Windows process and cannot guarantee to stay above every exclusive-fullscreen or elevated window.
-
-
-## Build Windows and macOS versions from GitHub (no Mac required)
-
-This repository includes `.github/workflows/build.yml`. GitHub Actions builds the Windows and macOS packages on hosted machines, so you can trigger both builds from your Windows PC.
-
-1. Create a new GitHub repository (for example, `desktop-cat`).
-2. Extract this project ZIP and upload **all files and folders**, including the hidden `.github` folder, to the repository. The repository root must contain `desktop_cat.py`, `requirements.txt`, `assets/`, and `.github/`.
-3. Commit the files to the `main` branch.
-4. Open the repository on GitHub and select **Actions**.
-5. Select **Build Desktop Cat**, then choose **Run workflow**. You can also trigger it automatically by pushing a commit to `main` or `master`.
-6. When the run completes, open the run and download the artifacts at the bottom: `DesktopCat-Windows` and `DesktopCat-macOS`.
-
-The Windows artifact contains the `DesktopCat.exe` application folder. The macOS artifact contains `DesktopCat.app`. The macOS build is compiled for the architecture of the GitHub macOS runner; it is not code-signed or notarized, so macOS may show a security warning when another person opens it. Distribution outside your own Mac may require signing and notarization.
-
-**Important:** GitHub Actions builds the app, but it does not test the GUI on your computer. Download the macOS artifact on the Mac that will run it and test it there.
+- Left-click the cat: play the meow animation; drag while holding the left button to reposition.
+- Right-click: open the action menu, including the eight extra video animations.
+- The cursor may attract the cat when nearby.
+- System-tray menu: pause/resume or quit.

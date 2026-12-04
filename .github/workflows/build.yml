@@ -45,6 +45,9 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pyinstaller
 
+      - name: Check Python syntax
+        run: python -m py_compile desktop_cat.py
+
       - name: Package application
         env:
           DATA_SEPARATOR: ${{ matrix.separator }}
@@ -54,6 +57,7 @@ jobs:
             --clean \
             --noconfirm \
             --windowed \
+            --collect-all cv2 \
             --name DesktopCat \
             --add-data "assets${DATA_SEPARATOR}assets" \
             desktop_cat.py

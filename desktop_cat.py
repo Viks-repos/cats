@@ -5,12 +5,73 @@ import sys
 import time
 
 from PySide6.QtCore import Qt, QTimer, QPoint, QRect
-from PySide6.QtGui import QGuiApplication, QPixmap, QPainter, QCursor, QAction
+from PySide6.QtGui import QGuiApplication, QPixmap, QImage, QPainter, QCursor, QAction
 from PySide6.QtWidgets import QApplication, QWidget, QMenu, QSystemTrayIcon
+
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    cv2 = None
+    np = None
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSET_DIR = os.path.join(APP_DIR, "assets")
 ANIMATION_DIR = os.path.join(ASSET_DIR, "animations")
+VIDEO_DIR = os.path.join(ASSET_DIR, "videos")
+
+# Optional MP4 animations supplied separately. Copy these files into assets/videos/
+# using these exact filenames. The player removes the light background at runtime.
+VIDEO_ANIMATIONS = {
+    "nap_books": {
+        "file": "nap_books.mp4",
+        "label": "Nap on books",
+        "fps": 4.5,
+        "loop": True,
+    },
+    "laptop_delivery": {
+        "file": "laptop_delivery.mp4",
+        "label": "Sit with laptop",
+        "fps": 4.5,
+        "loop": False,
+    },
+    "blanket_hide": {
+        "file": "blanket_hide.mp4",
+        "label": "Hide under blanket",
+        "fps": 4.5,
+        "loop": True,
+    },
+    "box_peek": {
+        "file": "box_peek.mp4",
+        "label": "Peek from box",
+        "fps": 4.5,
+        "loop": False,
+    },
+    "sunglasses": {
+        "file": "sunglasses.mp4",
+        "label": "Sunglasses pose",
+        "fps": 5.0,
+        "loop": False,
+    },
+    "window_birds": {
+        "file": "window_birds.mp4",
+        "label": "Watch birds at window",
+        "fps": 5.0,
+        "loop": True,
+    },
+    "curl_sleep": {
+        "file": "curl_sleep.mp4",
+        "label": "Curl up and sleep",
+        "fps": 5.0,
+        "loop": True,
+    },
+    "eat_burp": {
+        "file": "eat_burp.mp4",
+        "label": "Eat from bowl",
+        "fps": 5.0,
+        "loop": False,
+    },
+}
 
 POSE_FILES = {
     # Keep only the static pose images that are present and usable.
@@ -55,6 +116,9 @@ class DesktopCat(QWidget):
             f = self.animations["tailwag"]
             self.animations["tailwag_loop"] = f + f[-2:0:-1]
 
+        self.video_animation_names = set()
+        self.load_video_animations()
+
         self.scale = 0.70
         self.pose = "idle"
         self.state = "idle"
@@ -97,6 +161,119 @@ class DesktopCat(QWidget):
             menu.addAction(quit_action)
             self.tray.setContextMenu(menu)
             self.tray.show()
+
+    @staticmethod
+    def make_video_frame_transparent(frame_bgr):
+        """Remove only the light, neutral background connected to the frame edges."""
+        if cv2 is None:
+            return None
+
+        max_channel = frame_bgr.max(axis=2).astype("int16")
+        min_channel = frame_bgr.min(axis=2).astype("int16")
+        channel_spread = max_channel - min_channel
+
+        # The cat is cream-coloured, not neutral grey/white. Requiring all
+        # channels to be bright and close in value protects the cat's fur.
+        background_candidate = (
+            (min_channel >= 218) & (channel_spread <= 42)
+        ).astype("uint8")
+
+        component_count, labels, _, _ = cv2.connectedComponentsWithStats(
+            background_candidate, connectivity=8
+        )
+        if component_count <= 1:
+            background_mask = background_candidate.astype(bool)
+        else:
+            border_labels = np.unique(
+                np.concatenate((
+                    labels[0, :], labels[-1, :],
+                    labels[:, 0], labels[:, -1]
+                ))
+            )
+            border_labels = border_labels[border_labels != 0]
+            background_mask = np.isin(labels, border_labels)
+
+        frame_rgba = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGBA)
+        frame_rgba[background_mask, 3] = 0
+        return frame_rgba
+
+    def load_video_animations(self):
+        """Load the optional MP4 clips as transparent frame animations."""
+        if cv2 is None:
+            print(
+                "[Desktop Cat] MP4 animations are disabled. "
+                "Install opencv-python-headless to enable them."
+            )
+            return
+
+        for name, config in VIDEO_ANIMATIONS.items():
+            video_path = os.path.join(VIDEO_DIR, config["file"])
+            if not os.path.isfile(video_path):
+                print(f"[Desktop Cat] Optional video not found: {video_path}")
+                continue
+
+            capture = cv2.VideoCapture(video_path)
+            if not capture.isOpened():
+                print(f"[Desktop Cat] Could not open video: {video_path}")
+                continue
+
+            frames = []
+            frame_number = 0
+            try:
+                while True:
+                    ok, frame_bgr = capture.read()
+                    if not ok:
+                        break
+
+                    rgba = self.make_video_frame_transparent(frame_bgr)
+                    if rgba is None:
+                        continue
+
+                    height, width = rgba.shape[:2]
+                    bytes_per_line = int(rgba.strides[0])
+                    image = QImage(
+                        rgba.data,
+                        width,
+                        height,
+                        bytes_per_line,
+                        QImage.Format.Format_RGBA8888
+                    ).copy()
+
+                    pixmap_key = f"video_{name}_{frame_number:03d}"
+                    self.pixmaps[pixmap_key] = QPixmap.fromImage(image)
+                    frames.append(pixmap_key)
+                    frame_number += 1
+            finally:
+                capture.release()
+
+            if frames:
+                # Ping-pong looped clips to avoid a hard jump back to frame 1.
+                if config["loop"] and len(frames) > 2:
+                    frames = frames + frames[-2:0:-1]
+                self.animations[name] = frames
+                self.video_animation_names.add(name)
+                print(
+                    f"[Desktop Cat] Loaded {len(frames)} frames for "
+                    f"'{config['label']}'."
+                )
+
+    def play_video_option(self, name):
+        config = VIDEO_ANIMATIONS.get(name)
+        if not config or name not in self.animations:
+            print(f"[Desktop Cat] Animation '{name}' is not available.")
+            return
+
+        self.state = "clip"
+        self.state_until = time.monotonic() + 3600.0
+        self.vx = self.vy = 0.0
+        # Keep the source video's original facing and composition.
+        self.facing = 1
+        self.play_animation(
+            name,
+            fps=config["fps"],
+            loop=config["loop"],
+            return_pose="idle"
+        )
 
     def size_for_pose(self, pose):
         pix = self.pixmaps.get(pose) or self.pixmaps.get("idle")
@@ -146,7 +323,7 @@ class DesktopCat(QWidget):
                 self.current_animation = None
                 self.animation_frames = []
                 self.set_pose(self.animation_return_pose)
-                if self.state in ("jump", "meow"):
+                if self.state in ("jump", "meow", "clip"):
                     self.state = "idle"
                     self.vx = self.vy = 0.0
                     self.state_until = now + 1.5
@@ -225,7 +402,7 @@ class DesktopCat(QWidget):
         # Only occasionally react to a nearby cursor, so the pet does not constantly distract.
         if now - self.last_cursor_check > 0.9:
             self.last_cursor_check = now
-            if distance < 280 and self.state not in ("sleep", "meow", "jump") and random.random() < 0.30:
+            if distance < 280 and self.state not in ("sleep", "meow", "jump", "clip") and random.random() < 0.30:
                 self.choose("chase", 2.8)
 
         if self.state == "chase":
@@ -268,7 +445,7 @@ class DesktopCat(QWidget):
         if self.y > max_y:
             self.y = max_y; self.vy = 0.0
 
-        if now > self.state_until and self.state not in ("chase", "jump", "meow"):
+        if now > self.state_until and self.state not in ("chase", "jump", "meow", "clip"):
             if self.state == "sleep":
                 next_state = random.choice(["idle", "play"])
             else:
@@ -294,7 +471,7 @@ class DesktopCat(QWidget):
         elif self.state == "sleep":
             bob = int(math.sin(self.frame * 0.08) * 1.0)
         target = QRect(0, bob, self.width(), self.height())
-        if self.facing < 0:
+        if self.facing < 0 and self.current_animation not in self.video_animation_names:
             painter.translate(self.width(), 0)
             painter.scale(-1, 1)
         painter.drawPixmap(target, pix)
@@ -322,6 +499,22 @@ class DesktopCat(QWidget):
                 action = QAction(label, menu)
                 action.triggered.connect(callback)
                 menu.addAction(action)
+
+            if self.video_animation_names:
+                menu.addSeparator()
+                clips_menu = menu.addMenu("Extra animation options")
+                for clip_name, config in VIDEO_ANIMATIONS.items():
+                    if clip_name not in self.video_animation_names:
+                        continue
+                    clip_action = QAction(config["label"], clips_menu)
+                    clip_action.triggered.connect(
+                        lambda checked=False, n=clip_name: self.play_video_option(n)
+                    )
+                    clips_menu.addAction(clip_action)
+            stop_action = QAction("Stop current animation", menu)
+            stop_action.triggered.connect(lambda: self.choose("idle", 2.0))
+            menu.addAction(stop_action)
+
             menu.exec(event.globalPosition().toPoint())
 
     def mouseMoveEvent(self, event):
