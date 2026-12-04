@@ -1,0 +1,67 @@
+name: Build Desktop Cat
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            separator: ';'
+            artifact_name: DesktopCat-Windows
+            output_path: dist/DesktopCat/
+          - os: macos-latest
+            separator: ':'
+            artifact_name: DesktopCat-macOS
+            output_path: dist/DesktopCat.app/
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Package application
+        env:
+          DATA_SEPARATOR: ${{ matrix.separator }}
+        shell: bash
+        run: |
+          python -m PyInstaller \
+            --clean \
+            --noconfirm \
+            --windowed \
+            --name DesktopCat \
+            --add-data "assets${DATA_SEPARATOR}assets" \
+            desktop_cat.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.output_path }}
+          if-no-files-found: error
+          retention-days: 14
