@@ -13,13 +13,13 @@ ASSET_DIR = os.path.join(APP_DIR, "assets")
 ANIMATION_DIR = os.path.join(ASSET_DIR, "animations")
 
 POSE_FILES = {
-    "idle": "idle.png", "blink": "blink.png", "yawn": "yawn.png",
-    "sleep": "sleep.png", "play": "play_ball.png", "box": "box_peek.png",
-    "eat": "eat.png", "butterfly": "watch_butterfly.png",
-    "blanket": "under_blanket.png", "books": "nap_on_books.png",
-    "laptop": "laptop.png", "window": "window_watch.png",
-    "suitcase": "suitcase.png", "belly": "belly_up.png",
-    "bed": "cat_bed.png", "cool": "cool_cat.png",
+    # Keep only the static pose images that are present and usable.
+    "idle": "idle.png",
+    "blink": "blink.png",
+    "laptop": "laptop.png",
+    "window": "window_watch.png",
+    "suitcase": "suitcase.png",
+    "belly": "belly_up.png",
 }
 
 class DesktopCat(QWidget):
@@ -196,20 +196,20 @@ class DesktopCat(QWidget):
             self.play_animation("meow", fps=10, loop=False)
         elif state == "sleep":
             self.vx = self.vy = 0.0
-            self.set_pose(random.choice(["sleep", "bed", "books"]))
+            # Use the remaining belly-up pose for sleeping; the breathing
+            # effect is added in paintEvent while state == "sleep".
+            self.set_pose("belly")
             # Settle near the bottom edge, where the taskbar usually sits.
             g = self.screen_rect()
             self.y = float(g.bottom() - self.height() - 4)
             self.x = min(max(self.x, g.left()), g.right() - self.width())
-        elif state == "stretch":
-            self.vx = self.vy = 0.0
-            self.set_pose("yawn")
         elif state == "play":
             self.vx = self.vy = 0.0
-            self.set_pose(random.choice(["play", "butterfly", "box", "suitcase"]))
+            # The separate tail-wag frames remain available for a playful idle.
+            self.play_animation("tailwag_loop", fps=8, loop=True)
         elif state == "react":
             self.vx = self.vy = 0.0
-            self.set_pose(random.choice(["blink", "cool", "belly"]))
+            self.set_pose(random.choice(["blink", "belly"]))
 
     def tick(self):
         if self.paused:
@@ -225,7 +225,7 @@ class DesktopCat(QWidget):
         # Only occasionally react to a nearby cursor, so the pet does not constantly distract.
         if now - self.last_cursor_check > 0.9:
             self.last_cursor_check = now
-            if distance < 280 and self.state not in ("sleep", "stretch", "meow", "jump") and random.random() < 0.30:
+            if distance < 280 and self.state not in ("sleep", "meow", "jump") and random.random() < 0.30:
                 self.choose("chase", 2.8)
 
         if self.state == "chase":
@@ -247,8 +247,6 @@ class DesktopCat(QWidget):
         elif self.state == "jump":
             # The vertical arc is drawn inside the eight-frame jump animation.
             pass
-        elif self.state == "play" and self.frame % 110 == 0:
-            self.set_pose(random.choice(["play", "butterfly", "box", "suitcase"]))
         elif self.state == "idle" and self.frame % 170 == 0:
             if random.random() < 0.30:
                 self.choose("tailwag", 2.0)
@@ -272,11 +270,11 @@ class DesktopCat(QWidget):
 
         if now > self.state_until and self.state not in ("chase", "jump", "meow"):
             if self.state == "sleep":
-                next_state = random.choice(["idle", "stretch", "play"])
+                next_state = random.choice(["idle", "play"])
             else:
                 next_state = random.choices(
-                    ["idle", "walk", "run", "jump", "sleep", "stretch", "play", "tailwag"],
-                    weights=[27, 22, 7, 8, 9, 8, 10, 9], k=1)[0]
+                    ["idle", "walk", "run", "jump", "sleep", "play", "tailwag"],
+                    weights=[27, 22, 7, 8, 9, 10, 9], k=1)[0]
             if next_state in ("walk", "run", "jump"):
                 self.facing = random.choice([-1, 1])
             self.choose(next_state)
@@ -338,7 +336,7 @@ class DesktopCat(QWidget):
     def toggle_pause(self):
         self.paused = not self.paused
         if self.paused:
-            self.set_pose("sleep")
+            self.set_pose("belly")
         else:
             self.choose("idle", 2.0)
 
